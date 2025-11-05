@@ -1,47 +1,65 @@
 package com.example.nucleardroidhw4backgroundwork
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import com.example.nucleardroidhw4backgroundwork.ui.theme.NuclearDroidhw4BackgroundWorkTheme
-
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.content.PermissionChecker
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OverwritingInputMerger
+import androidx.work.WorkManager
+import androidx.work.setInputMerger
+import com.example.nucleardroidhw4backgroundwork.workers.AnalyzeWorker
+import com.example.nucleardroidhw4backgroundwork.workers.FilterWorker
+import com.example.nucleardroidhw4backgroundwork.workers.GeneratorWorker
 class MainActivity : ComponentActivity() {
+
+    private val requestNotifPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startPipeline()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        setContent {
-            NuclearDroidhw4BackgroundWorkTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
+        ensurePermissionAndRun()
+    }
+
+    private fun ensurePermissionAndRun() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PermissionChecker.PERMISSION_GRANTED
+            if (!granted) {
+                requestNotifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
             }
         }
+        startPipeline()
     }
-}
 
-@Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
-}
+    private fun startPipeline() {
+        val a = OneTimeWorkRequestBuilder<GeneratorWorker>()
+            .addTag("PIPE")
+            .build()
 
-@Preview(showBackground = true)
-@Composable
-fun GreetingPreview() {
-    NuclearDroidhw4BackgroundWorkTheme {
-        Greeting("Android")
+        val b = OneTimeWorkRequestBuilder<FilterWorker>()
+            .setInputMerger(OverwritingInputMerger::class)
+            .addTag("PIPE")
+            .build()
+
+        val c = OneTimeWorkRequestBuilder<AnalyzeWorker>()
+            .setInputMerger(OverwritingInputMerger::class)
+            .addTag("PIPE")
+            .build()
+
+        WorkManager.getInstance(this)
+            .beginWith(a)
+            .then(b)
+            .then(c)
+            .enqueue()
     }
 }
